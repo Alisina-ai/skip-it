@@ -1,0 +1,14 @@
+name = "skip-it-leaderboard"
+main = "worker.js"
+compatibility_date = "2025-04-01"
+workers_dev = true
+
+[[kv_namespaces]]
+binding = "LB"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+[vars]
+ALLOWED_ORIGIN = "*"
+
+[triggers]
+crons = ["17 * * * *"]

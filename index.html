@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="theme-color" content="#193e48">
+  <meta name="description" content="Find a flat stone, catch the perfect spin, and skip it across a painted river.">
+  <title>Skip It — A little river game</title>
+  <link rel="stylesheet" href="./src/style.css">
+  <script>
+    // Set this to the deployed Worker URL for the public leaderboard.
+    window.SKIP_API_URL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) || location.protocol === "file:" ? "" : "/api";
+  </script>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <main id="game">
+    <canvas id="world" aria-label="A wooded river at golden hour"></canvas>
+    <canvas id="effects"></canvas>
+
+    <div id="loading">
+      <div class="loader-stone"></div>
+      <strong>Finding the perfect stone…</strong>
+    </div>
+
+    <header id="toolbar">
+      <button id="scoresButton" class="glass small-button" aria-label="Leaderboard">
+        <span class="trophy">♛</span><span>Scores</span>
+      </button>
+      <button id="sound" class="glass icon-button" aria-label="Toggle sound">
+        <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/>
+          <g id="soundWaves"><path d="M16 8q4 4 0 8M19 5q7 7 0 14"/></g>
+          <path id="soundCross" d="M16 9l6 6m0-6l-6 6" hidden/>
+        </svg>
+      </button>
+    </header>
+
+    <section id="title" class="screen">
+      <div class="title-content">
+        <div class="eyebrow title-eyebrow"><i></i> THE RIVER IS YOURS <i></i></div>
+        <h1 aria-label="Skip It"><span>SKIP</span> <em>IT!</em></h1>
+        <div class="title-trail" aria-hidden="true">
+          <svg viewBox="0 0 330 44">
+            <path d="M8 31Q64-5 120 29Q163 5 204 27Q233 12 264 27" fill="none" stroke="#fff6d8" stroke-width="3" stroke-linecap="round" stroke-dasharray="5 8"/>
+            <path d="M107 31q12-5 26 0m-20 5h14m65-7q12-5 24 0m-18 5h12" stroke="#fff6d8" stroke-width="3" fill="none" stroke-linecap="round"/>
+            <g transform="translate(285 22) rotate(-15)">
+              <ellipse rx="25" ry="9" fill="#193d49"/>
+              <ellipse cy="-4" rx="24" ry="8" fill="#8bb5b0" stroke="#fff5d1" stroke-width="3"/>
+              <path d="M-14-6q10-6 23-2" stroke="#e2f1d9" fill="none" stroke-width="3" stroke-linecap="round"/>
+            </g>
+          </svg>
+        </div>
+        <button id="play" class="primary play">Play <span>▶</span></button>
+        <div id="titleBest" class="title-best"></div>
+      </div>
+      <div class="title-footer">A LITTLE GAME ABOUT MAKING RIPPLES</div>
+    </section>
+
+    <section id="select" class="screen shade" hidden>
+      <div class="panel selection">
+        <div class="panel-heading">
+          <div>
+            <div class="eyebrow">YOUR COLLECTION</div>
+            <h2>Pick a stone</h2>
+          </div>
+          <button id="selectBack" class="close" aria-label="Back to title">×</button>
+        </div>
+        <div class="collection-layout">
+          <div class="stone-side">
+            <div id="stoneGrid" class="stone-grid"></div>
+            <div id="collectionInfo" class="fine"></div>
+          </div>
+          <div class="preview-side">
+            <div id="previewBox">
+              <canvas id="preview"></canvas>
+              <div class="rotate-hint">↔ Drag to rotate</div>
+            </div>
+            <div class="stone-name"><h3 id="stoneName"></h3><span id="rarity"></span></div>
+            <div id="stoneDescription"></div>
+            <div id="stats"></div>
+            <button id="choose" class="primary">Head to the river <span>→</span></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="bank" class="screen" hidden>
+      <div id="miniBoard" class="glass" role="button" tabindex="0" aria-label="Open leaderboard">
+        <div class="mini-heading"><span>♛ &nbsp;TOP 5</span><span>↗</span></div>
+        <div id="miniRows"></div>
+        <div class="mini-best">Your best <strong id="miniBest">0</strong></div>
+      </div>
+      <div id="bankStone" class="glass">
+        <canvas id="activeStone" width="92" height="52"></canvas>
+        <div><b id="activeName"></b><small id="activeSub">Ready to skim</small></div>
+      </div>
+      <div id="counter" hidden>
+        <div id="countValue">0</div>
+        <div id="countLabel">SKIPS</div>
+      </div>
+      <div id="feedback" hidden></div>
+      <div id="aimHint" class="glass">
+        <span>↕</span> Drag to aim <b>·</b> Hold to charge <b>·</b> Release to throw
+      </div>
+      <div id="controls">
+        <div class="angle-control glass">
+          <button id="angleUp" aria-label="Increase angle">▲</button>
+          <div><strong id="angle">20°</strong><small>ANGLE</small></div>
+          <button id="angleDown" aria-label="Decrease angle">▼</button>
+        </div>
+        <div class="meter-card glass">
+          <div class="meter-heading"><span>POWER</span><strong id="powerText">0%</strong></div>
+          <div class="meter">
+            <div id="powerFill"></div>
+            <div class="sweet"></div>
+            <div id="needle"></div>
+          </div>
+          <div class="meter-foot"><span id="meterHint">Hold SPACE or THROW</span><b>SPIN</b></div>
+        </div>
+        <button id="throwButton" aria-label="Hold to charge and release to throw">
+          <svg viewBox="0 0 60 35" width="55" height="32" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
+            <path d="M5 26Q19 1 37 20M3 31h19m-13-5h12"/>
+            <ellipse cx="43" cy="17" rx="13" ry="5" transform="rotate(-19 43 17)" fill="currentColor"/>
+          </svg>
+          <b>THROW</b>
+        </button>
+      </div>
+    </section>
+
+    <section id="result" class="screen shade" hidden>
+      <div class="panel result-panel">
+        <div id="resultTag" class="eyebrow">NICE THROW!</div>
+        <h2 id="resultScore">0 skips!</h2>
+        <div id="resultDetails"></div>
+        <div id="personalBest"></div>
+        <form id="nameForm" hidden>
+          <label for="nickname" id="nameLabel">Add your name to the river</label>
+          <div class="form-row">
+            <input id="nickname" maxlength="16" autocomplete="nickname" placeholder="Nickname" pattern="[A-Za-z0-9_]{1,16}" required>
+            <button class="secondary" id="saveScore" type="submit">Save</button>
+          </div>
+          <div class="fine">1–16 letters, numbers or underscores.</div>
+        </form>
+        <div id="saveStatus" role="status"></div>
+        <button id="again" class="primary">Throw again <span>↻</span></button>
+        <div class="result-actions">
+          <button id="change" class="secondary">Change stone</button>
+          <button id="share" class="secondary">Share ↗</button>
+        </div>
+        <button id="resultScores" class="text-button">View leaderboard</button>
+      </div>
+    </section>
+
+    <section id="leaderboard" class="screen shade" hidden>
+      <div class="panel board-panel">
+        <div class="panel-heading">
+          <div>
+            <div id="boardMode" class="eyebrow">RIVER RECORDS</div>
+            <h2>Leaderboard</h2>
+          </div>
+          <button id="closeBoard" class="close" aria-label="Close leaderboard">×</button>
+        </div>
+        <div id="boardBest"></div>
+        <div class="board-row board-columns"><span>#</span><span>PLAYER</span><span>STONE</span><span>SKIPS</span></div>
+        <div id="boardRows"></div>
+        <div id="boardStatus" class="fine" role="status"></div>
+      </div>
+    </section>
+
+    <div id="toast" role="status" hidden></div>
+  </main>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
