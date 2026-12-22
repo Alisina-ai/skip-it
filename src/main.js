@@ -483,8 +483,17 @@ function openBoard(){
 }
 
 function bindInputs(){
-  document.addEventListener("pointerdown",()=>audio.unlock(),{passive:true});
-  document.addEventListener("keydown",()=>audio.unlock());
+  // iOS Safari may reject audio started on pointerdown but accept it
+  // on touchend or click. Give each gesture type one synchronous
+  // opportunity to unlock playback, then remove its listener.
+  const unlockAudio=()=>audio.unlock();
+  for(const type of ["pointerdown","touchend","click","keydown"]){
+    document.addEventListener(type,unlockAudio,{
+      capture:true,
+      passive:true,
+      once:true
+    });
+  }
 
   bind("play",beginSelect);
   bind("selectBack",goTitle);
@@ -662,7 +671,12 @@ function bindInputs(){
   window.addEventListener("blur",cancelCharge);
   document.addEventListener("visibilitychange",()=>{
     last=performance.now();
-    if(document.hidden)cancelCharge();
+    if(document.hidden){
+      cancelCharge();
+    }else if(audio.enabled&&(audio.ctx||audio.silentAudio)){
+      // Restore playback after Safari suspends or interrupts audio.
+      audio.unlock();
+    }
   });
   window.addEventListener("resize",()=>river.resize());
 
