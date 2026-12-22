@@ -1,241 +1,344 @@
 # Skip It
 
-A stone-skimming browser game. Built with GPT-6.3 Astra on GMI Cloud.
+A relaxing browser-based stone-skimming game with a painted river, collectible stones and a server-verified global leaderboard.
 
-## Deploy on GitHub + Vercel (recommended)
+**[Play Skip It](https://skip-it-beige.vercel.app/)**
 
-1. Create a new GitHub repository (for example `skip-it`) and upload every file in this folder (keep the folders `src`, `api`, `vendor`, `worker`).
-2. On vercel.com: Add New > Project > import the repository. Framework preset: Other. No build command, output directory: root. Deploy.
-3. Shared leaderboard: in the Vercel project open Storage > Create Database > Upstash for Redis (free plan) > connect it to the project. This adds `KV_REST_API_URL` and `KV_REST_API_TOKEN` automatically.
-4. Redeploy once (Deployments > ... > Redeploy). The game now uses `/api/top` and `/api/score`, and every player shares the same Top 5.
+## Screenshots
 
-Locally (`python3 -m http.server`) the game uses a per-device leaderboard, so it works without any database.
-The `worker/` folder is an optional Cloudflare alternative and is not needed on Vercel.
+![Skip It — the river](docs/screenshot-1.png)
 
+![Skip It — stone collection](docs/screenshot-2.png)
 
-A browser-based stone-skipping game built with Three.js, Canvas and Web Audio.
+Screenshot placeholders: add the two PNG files above to the `docs/` directory.
 
-No front-end build step is required. The public leaderboard is optional.
+## Features
+
+- Sixteen collectible stones with different flatness, weight, size and spin grip.
+- Four rare stones unlocked at 5, 10, 15 and 20 verified skips.
+- Deterministic stone-skimming physics with forgiving first bounces.
+- A rotating 3D stone preview.
+- A painted river with animated reflections and a changing day/night cycle.
+- Animated wind-up, side-arm release, follow-through and character reactions.
+- Growing splashes, motion trails, slow-motion finishes and personal-best celebrations.
+- Procedural music and sound effects using Web Audio.
+- Touch, mouse and keyboard controls.
+- Responsive layouts with safe-area and reduced-motion support.
+- A compact Top 5 and a full Top 50 leaderboard.
+- One persistent player name and one best leaderboard entry per browser identity.
+- Native sharing with a clipboard fallback.
+- Local play without a backend.
+
+## How to play
+
+1. Choose a stone.
+2. Drag vertically on the water or use the arrow controls to aim.
+3. Aim between **15° and 25°**.
+4. Hold **THROW** or **Space** to charge.
+5. Release in the green zone for perfect spin.
+
+The power meter reaches 100% in approximately 1.2 seconds. It stays full instead of cycling backwards. Holding too long slightly reduces spin.
+
+A throw with at least 25% power and an angle between 10° and 30° gets at least one skip.
+
+| Control | Action |
+| --- | --- |
+| Drag on water | Adjust angle |
+| ↑ / ↓ | Adjust angle |
+| Hold Space | Charge |
+| Release Space | Throw |
+| Hold and release THROW | Charge and throw |
+| Esc | Close a card, cancel a charge or return to the previous screen |
+| Drag the stone preview | Rotate the model |
+
+## Tech stack
+
+- Vanilla JavaScript ES modules
+- Three.js r160, vendored in `vendor/three.module.js`
+- Canvas 2D and WebGL
+- Web Audio API
+- Vercel Functions using Node.js
+- Upstash Redis over REST
+- Vercel Web Analytics
+
+No frontend build step or npm runtime dependencies are required.
+
+## How the anti-cheat works
+
+Production gameplay uses a server-authoritative throw service.
+
+### Device sessions
+
+`GET /api/session` issues a random device identity in a signed `sid` cookie.
+
+The cookie is:
+
+- HttpOnly
+- Secure
+- SameSite=Lax
+- Valid for one year
+- Signed with HMAC-SHA256
+
+The server validates the signature and embedded expiration on every protected request.
+
+The browser never receives a signing key or exposes the cookie to game JavaScript.
+
+### Player names
+
+A player chooses a name before publishing their first positive score.
+
+Names must contain 1–16 ASCII letters, numbers or underscores. The server rejects prohibited words and common link patterns.
+
+Redis stores both ownership directions:
+
+- Normalized nickname → device identity
+- Device identity → display nickname
+
+An atomic Redis operation prevents simultaneous claims from assigning multiple names to the same identity or assigning one name to multiple identities.
+
+Names are case-insensitively unique. The original display capitalization is preserved.
+
+### Server-authoritative throws
+
+The browser submits only:
+
+    {
+      "stoneId": "slate",
+      "power": 0.9,
+      "angleDeg": 20
+    }
+
+The server:
+
+1. Verifies the session.
+2. Enforces device and IP rate limits.
+3. Checks the selected stone against verified player progress.
+4. Generates a random seed using Node.js cryptographic randomness.
+5. Calculates spin and simulates the entire throw.
+6. Stores a one-time throw record with a 10-minute expiration.
+7. Updates the device's verified personal best.
+8. Returns the flight path and a throw ID without returning the seed.
+
+The browser animates the returned path rather than generating a production result locally.
+
+Client-provided seeds, skip counts, spin values and timestamps are not accepted.
+
+### Saving scores
+
+`POST /api/score` accepts only a throw ID.
+
+A Redis Lua operation verifies that:
+
+- The record exists and has not expired.
+- The record belongs to the current device.
+- The device owns a nickname.
+- The result contains at least one skip.
+
+The operation consumes the throw record and updates the leaderboard only if the score improves the player's published best.
+
+Each player occupies at most one leaderboard row. Higher scores rank first. Earlier throw timestamps win ties.
+
+Verified personal progress is independent of whether a player publishes a score.
+
+### Rate limits
+
+| Endpoint | Per device | Per IP |
+| --- | --- | --- |
+| `/api/throw` | 30 per minute | 30 per minute |
+| `/api/name` | 5 per hour | 5 per hour |
+
+Throws also require at least 1.5 seconds between accepted attempts from the same device.
+
+Rolling-window limits are enforced atomically in Redis. Rate-limit keys use SHA-256 hashes rather than raw IP addresses.
+
+### Security boundaries
+
+Device identity is browser-cookie based, not hardware identification.
+
+Clearing cookies, using a different browser profile or changing devices creates a new identity. There is no account recovery system. Clearing the cookie does not release a previously claimed nickname.
+
+Server-side simulation prevents direct score forgery and client-selected random seeds. Rate limiting restricts repeated submissions, but it cannot prove that an input was produced by a human or eliminate automation entirely.
+
+Rotating the session signing token invalidates existing signed cookies.
+
+## API reference
+
+All endpoints except `/api/session` require a valid signed session cookie.
+
+POST endpoints expect JSON and use same-origin requests.
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET | `/api/session` | Create or validate a session |
+| GET | `/api/me` | Return the device's name, verified best and unlocked stones |
+| POST | `/api/name` | Claim a permanent nickname |
+| POST | `/api/throw` | Simulate and record a verified throw |
+| POST | `/api/score` | Publish a recorded throw |
+| GET | `/api/top?n=5` | Return the Top 5 and personal rank |
+| GET | `/api/top?n=50` | Return the Top 50 and personal rank |
+
+### Player profile
+
+    {
+      "name": "RiverPlayer",
+      "best": 12,
+      "unlocked": [
+        "slate",
+        "shale",
+        "sandstone",
+        "basalt",
+        "jade",
+        "obsidian",
+        "marble",
+        "quartz",
+        "flint",
+        "fossil",
+        "heart",
+        "lucky",
+        "moon",
+        "sun"
+      ]
+    }
+
+### Claim a player name
+
+    {
+      "name": "RiverPlayer"
+    }
+
+### Save a throw
+
+    {
+      "throwId": "00000000-0000-4000-8000-000000000000"
+    }
+
+The example ID is a placeholder. Actual IDs are assigned by the throw service.
+
+## Redis storage
+
+Version 2 uses a new namespace:
+
+    skipit:v2:
+
+Previous version 1 test scores are not displayed or migrated.
+
+| Key | Purpose |
+| --- | --- |
+| `skipit:v2:players` | Device-to-name hash |
+| `skipit:v2:names` | Normalized name ownership |
+| `skipit:v2:best` | Verified personal bests |
+| `skipit:v2:board` | Ranked global leaderboard |
+
+Additional temporary records within the namespace support:
+
+- One-time verified throw records with a 10-minute expiration.
+- Per-device rolling-window rate limits.
+- Per-IP rolling-window rate limits.
+- Minimum time intervals between accepted throws.
+- Nickname claim rate limits.
+
+Temporary records expire automatically. Consumed throw records cannot be reused to publish additional scores.
+
+Player names, verified personal bests and published leaderboard entries persist independently of temporary throw records.
 
 ## Run locally
 
-From the project root, start a static HTTP server:
+Clone the repository:
 
-```sh
-python3 -m http.server 8000
-```
+    git clone https://github.com/Alisina-ai/skip-it.git
+    cd skip-it
 
-Alternatively, with Node.js:
+Start a static HTTP server:
 
-```sh
-npx serve .
-```
+    python3 -m http.server 8000
 
-Open http://localhost:8000 when using Python, or the URL printed by `serve`.
+Open [http://localhost:8000](http://localhost:8000).
 
-Use a modern browser with WebGL enabled and an internet connection to load Three.js from unpkg. Do not open `index.html` directly through `file://`.
+Alternatively:
 
-## Controls
+    npx serve .
 
-- Select a stone and head to the river.
-- Drag vertically or use the arrow keys to adjust the angle.
-- Hold **Space** or **THROW** to charge.
-- Release in the green zone for maximum spin.
-- Aim near 20° for a reliable throw.
+Use the localhost URL printed by the server.
 
-Personal bests, unlocked stones and sound preferences are saved on the device.
+The game automatically enables local mode on localhost, `127.0.0.1` and `::1`. Local mode uses browser storage and local simulation. It does not submit throws to the global leaderboard.
 
-## Leaderboard modes
+Three.js is included in the repository. Do not change the import map or open the game through `file://`.
 
-By default, `index.html` contains:
+A browser with WebGL support is required.
 
-```html
-<script>
-  window.SKIP_API_URL = "";
-</script>
-```
+### Diagnostics
 
-An empty URL enables the local leaderboard using browser storage. No Cloudflare account is needed for this mode.
+Append `?test` to the URL:
 
-The existing import map loads Three.js from:
+    http://localhost:8000/?test
 
-```text
-https://unpkg.com/three@0.160.0/build/three.module.js
-```
+The diagnostic checks exercise all stones across multiple power settings, angles and seeds. They verify deterministic results, flight paths, the maximum skip count and the minimum first-bounce guarantee.
 
-## Deploy the Cloudflare Worker
+## Deploy on Vercel
 
-Install a current Node.js LTS release and create a Cloudflare account.
+### 1. Import the repository
 
-Run these commands from the project root:
+1. Push the repository to GitHub.
+2. Open the Vercel dashboard.
+3. Choose **Add New → Project**.
+4. Import the repository.
+5. Select the **Other** framework preset.
+6. Leave the build command empty and use the project root as the output directory.
 
-```sh
-cd worker
-npx wrangler login
-npx wrangler kv namespace create LB
-```
+Keep `api/`, `src/` and `vendor/` in their existing locations.
 
-Copy the namespace ID printed by Wrangler into `worker/wrangler.toml`:
+### 2. Connect Upstash Redis
 
-```toml
-[[kv_namespaces]]
-binding = "LB"
-id = "YOUR_ACTUAL_NAMESPACE_ID"
-```
+Create an Upstash Redis database through the Vercel Marketplace or connect an existing database.
 
-Keep the binding name `LB`.
+Set these environment variables in the Vercel project:
 
-Deploy:
+    KV_REST_API_URL
+    KV_REST_API_TOKEN
 
-```sh
-npx wrangler deploy
-```
+The REST token must have permission to read, write and execute Redis Lua scripts.
 
-Wrangler will print a URL similar to:
+`KV_REST_API_TOKEN` is also used to sign device sessions. Keep it private and never expose it in frontend JavaScript.
 
-```text
-https://skip-it-leaderboard.YOUR_SUBDOMAIN.workers.dev
-```
+Configure the variables for every deployment environment that needs the online leaderboard.
 
-The Worker imports the shared simulation and nickname validator from `src/`. Keep the existing directory structure when deploying.
+Redeploy after adding or changing environment variables.
 
-## Connect the game
+### 3. Enable analytics
 
-Replace the empty API URL in `index.html` with the deployed Worker URL, without a trailing slash:
+Enable Web Analytics in the Vercel project dashboard. The analytics script is included in `index.html`.
 
-```html
-<script>
-  window.SKIP_API_URL = "https://skip-it-leaderboard.YOUR_SUBDOMAIN.workers.dev";
-</script>
-```
+### 4. Add social preview assets
 
-Keep this script before the `src/main.js` module.
+Add these files at the project root:
 
-To restrict browser requests to your published website, update `worker/wrangler.toml`:
+| File | Purpose |
+| --- | --- |
+| `og.png` | 1200 × 630 social sharing image |
+| `og-icon.png` | Apple touch icon |
+| `favicon.svg` | Browser favicon, included |
 
-```toml
-[vars]
-ALLOWED_ORIGIN = "https://your-game.pages.dev"
-```
+Add screenshots to:
 
-Use the origin only, without a path or trailing slash. Redeploy the Worker after changing its configuration.
+    docs/screenshot-1.png
+    docs/screenshot-2.png
 
-The default `*` allows requests from any origin.
+The canonical URL and sharing link are configured for:
 
-## Test the Worker locally
+    https://skip-it-beige.vercel.app/
 
-From the `worker` directory:
+Update them if deploying to another domain.
 
-```sh
-npx wrangler dev
-```
+## Credits
 
-Wrangler uses local KV storage by default. Temporarily set the front-end API URL to:
+Built with GPT-6.3 Astra on GMI Cloud
 
-```js
-window.SKIP_API_URL = "http://localhost:8787";
-```
+Made by [@Alisina_ai](https://x.com/Alisina_ai)
 
-Run the static server separately from the project root.
+## License
 
-## API
+This project is licensed under the MIT License.
 
-### GET /top?n=50
+Copyright (c) 2026 Alisina-ai.
 
-Returns up to 50 scores by default. The accepted range for `n` is 1–100.
-
-```sh
-curl "http://localhost:8787/top?n=50"
-```
-
-Response format:
-
-```json
-{
-  "rows": []
-}
-```
-
-### POST /score
-
-Submits throw inputs for server-side verification.
-
-```sh
-curl -X POST "http://localhost:8787/score" \
-  -H "Content-Type: application/json" \
-  -d '{"name":"RiverTest","stoneId":"slate","power":0.9,"angleDeg":20,"spin":0.99,"seed":42}'
-```
-
-A successful response contains the verified score in `row`.
-
-The Worker:
-
-- Validates nicknames using the shared 1–16 character alphanumeric and underscore rules.
-- Rejects prohibited words and link patterns.
-- Validates throw inputs and re-simulates throws using `src/physics.js`.
-- Ignores client-provided scores and timestamps.
-- Orders scores by descending skips, with earlier submissions winning ties.
-- Retains the top 100 scores through background and scheduled cleanup.
-- Applies a KV-backed limit of 10 submission attempts per IP per minute.
-
-Cloudflare KV is eventually consistent. New scores and cleanup may take time to propagate, and rate limiting is best-effort across simultaneous requests and multiple Cloudflare locations. Strict global rate enforcement requires a strongly consistent coordinator such as a Durable Object.
-
-Server-side simulation verifies the supplied throw inputs, not whether they came from genuine gameplay.
-
-## Deploy the front end free
-
-Only `index.html` and the `src` directory are required for the static website.
-
-### Cloudflare Pages
-
-Create a deployment directory from the project root:
-
-```sh
-mkdir -p dist
-cp index.html dist/
-cp -R src dist/
-```
-
-Deploy it using Wrangler:
-
-```sh
-npx wrangler pages deploy dist --project-name=skip-it
-```
-
-Follow the prompts to create the Pages project if necessary.
-
-Alternatively, create a Cloudflare Pages project in the dashboard and upload the contents of `dist`.
-
-### GitHub Pages
-
-1. Push the project to a GitHub repository.
-2. Open **Settings → Pages**.
-3. Select **Deploy from a branch**.
-4. Choose your main branch and `/(root)`.
-5. Save and wait for deployment.
-
-Your game will be available at:
-
-```text
-https://YOUR_USERNAME.github.io/YOUR_REPOSITORY/
-```
-
-The game uses relative asset paths, so repository-based Pages URLs work without additional configuration.
-
-For GitHub Pages, the optional Worker origin restriction should be:
-
-```toml
-ALLOWED_ORIGIN = "https://YOUR_USERNAME.github.io"
-```
-
-Cloudflare Pages, Workers and KV offer free tiers subject to their current usage limits.
-
-## Diagnostics
-
-Append `?test` to the game URL:
-
-```text
-http://localhost:8000/?test
-```
-
-Open the browser developer console to inspect deterministic simulation checks and the local leaderboard round-trip test.
+See [LICENSE](LICENSE) for the full license text.

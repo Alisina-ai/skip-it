@@ -1,7 +1,9 @@
-import {top,send} from "./_lib.js";
-export default async function handler(req,res){
-  if(req.method!=="GET")return send(res,405,{error:"Method not allowed."});
-  const n=Math.min(50,Math.max(1,parseInt(req.query.n||"50",10)||50));
-  try{send(res,200,{rows:await top(n)});}
-  catch(e){send(res,503,{error:"Leaderboard unavailable."});}
-}
+import {endpoint,ApiError,top} from "./_lib.js";
+
+export default endpoint("GET",async({req,device})=>{
+  const requested=req.query?.n??"50";
+  if(typeof requested!=="string"||!["5","50"].includes(requested)){
+    throw new ApiError(400,"Choose a leaderboard size of 5 or 50.");
+  }
+  return top(Number(requested),device);
+});

@@ -4,12 +4,28 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#193e48">
-  <meta name="description" content="Find a flat stone, catch the perfect spin, and skip it across a painted river.">
-  <title>Skip It — A little river game</title>
+  <meta name="description" content="Pick a flat stone, find the perfect spin and skip it across a painted river. Unlock rare stones and compete for a place in the Top 50.">
+  <title>Skip It - a stone-skimming game</title>
+  <link rel="canonical" href="https://skip-it-beige.vercel.app/">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="apple-touch-icon" href="/og-icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Skip It">
+  <meta property="og:title" content="Skip It - a stone-skimming game">
+  <meta property="og:description" content="Find the perfect spin, unlock rare stones and see how many ripples you can make.">
+  <meta property="og:url" content="https://skip-it-beige.vercel.app/">
+  <meta property="og:image" content="https://skip-it-beige.vercel.app/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Skip It, a stone-skimming game on a painted river">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Skip It - a stone-skimming game">
+  <meta name="twitter:description" content="How many times can you skip a stone?">
+  <meta name="twitter:image" content="https://skip-it-beige.vercel.app/og.png">
   <link rel="stylesheet" href="./src/style.css">
+  <link rel="stylesheet" href="./src/polish.css">
   <script>
-    // Set this to the deployed Worker URL for the public leaderboard.
-    window.SKIP_API_URL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) || location.protocol === "file:" ? "" : "/api";
+    window.SKIP_API_URL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) || location.protocol === "file:" ? "" : "/api";
   </script>
   <script type="importmap">
     {
@@ -18,23 +34,30 @@
       }
     }
   </script>
+  <script defer src="/_vercel/insights/script.js"></script>
 </head>
 <body>
   <main id="game">
     <canvas id="world" aria-label="A wooded river at golden hour"></canvas>
-    <canvas id="effects"></canvas>
+    <canvas id="effects" aria-hidden="true"></canvas>
 
-    <div id="loading">
+    <div id="loading" role="status" aria-live="polite">
       <div class="loader-stone"></div>
-      <strong>Finding the perfect stone…</strong>
+      <strong id="loadingText">Finding the perfect stone…</strong>
+      <progress id="loadingProgress" max="100" value="0" aria-label="Loading game"></progress>
+      <small id="loadingPercent">0%</small>
+      <button id="retryLoad" class="primary" hidden>Try again</button>
     </div>
 
     <header id="toolbar">
-      <button id="scoresButton" class="glass small-button" aria-label="Leaderboard">
-        <span class="trophy">♛</span><span>Scores</span>
-      </button>
+      <div class="toolbar-left">
+        <button id="scoresButton" class="glass small-button" aria-label="Open Top 50">
+          <span class="trophy">♛</span><span>Top 50</span>
+        </button>
+        <button id="aboutButton" class="glass small-button">About</button>
+      </div>
       <button id="sound" class="glass icon-button" aria-label="Toggle sound">
-        <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/>
           <g id="soundWaves"><path d="M16 8q4 4 0 8M19 5q7 7 0 14"/></g>
           <path id="soundCross" d="M16 9l6 6m0-6l-6 6" hidden/>
@@ -79,7 +102,7 @@
           </div>
           <div class="preview-side">
             <div id="previewBox">
-              <canvas id="preview"></canvas>
+              <canvas id="preview" aria-label="Rotatable stone preview"></canvas>
               <div class="rotate-hint">↔ Drag to rotate</div>
             </div>
             <div class="stone-name"><h3 id="stoneName"></h3><span id="rarity"></span></div>
@@ -92,45 +115,50 @@
     </section>
 
     <section id="bank" class="screen" hidden>
-      <div id="miniBoard" class="glass" role="button" tabindex="0" aria-label="Open leaderboard">
-        <div class="mini-heading"><span>♛ &nbsp;TOP 5</span><span>↗</span></div>
+      <div id="miniBoard" class="glass" role="button" tabindex="0" aria-label="Open Top 50">
+        <div class="mini-heading"><span>♛ &nbsp;Top 5</span><span>↗</span></div>
         <div id="miniRows"></div>
         <div class="mini-best">Your best <strong id="miniBest">0</strong></div>
       </div>
-      <div id="bankStone" class="glass">
+      <button id="bankStone" class="glass" aria-label="Change stone">
         <canvas id="activeStone" width="92" height="52"></canvas>
         <div><b id="activeName"></b><small id="activeSub">Ready to skim</small></div>
-      </div>
+      </button>
       <div id="counter" hidden>
         <div id="countValue">0</div>
         <div id="countLabel">SKIPS</div>
       </div>
-      <div id="feedback" hidden></div>
-      <div id="aimHint" class="glass">
-        <span>↕</span> Drag to aim <b>·</b> Hold to charge <b>·</b> Release to throw
-      </div>
-      <div id="controls">
-        <div class="angle-control glass">
-          <button id="angleUp" aria-label="Increase angle">▲</button>
-          <div><strong id="angle">20°</strong><small>ANGLE</small></div>
-          <button id="angleDown" aria-label="Decrease angle">▼</button>
+      <div id="feedback" role="status" hidden></div>
+      <div id="bankDock">
+        <div id="aimHint" class="glass" hidden>
+          <span>↕</span> Drag water to aim <b>·</b> Hold & release THROW
         </div>
-        <div class="meter-card glass">
-          <div class="meter-heading"><span>POWER</span><strong id="powerText">0%</strong></div>
-          <div class="meter">
-            <div id="powerFill"></div>
-            <div class="sweet"></div>
-            <div id="needle"></div>
+        <div id="controls">
+          <div class="angle-stack">
+            <div class="angle-control glass">
+              <button id="angleUp" aria-label="Increase angle">▲</button>
+              <div><strong id="angle">20°</strong><small>ANGLE</small></div>
+              <button id="angleDown" aria-label="Decrease angle">▼</button>
+            </div>
+            <div class="ideal-range">Ideal: 15–25°</div>
           </div>
-          <div class="meter-foot"><span id="meterHint">Hold SPACE or THROW</span><b>SPIN</b></div>
+          <div class="meter-card glass">
+            <div class="meter-heading"><span>POWER</span><strong id="powerText">0%</strong></div>
+            <div class="meter">
+              <div id="powerFill"></div>
+              <div class="sweet"></div>
+              <div id="needle"></div>
+            </div>
+            <div class="meter-foot"><span id="meterHint">Hold SPACE or THROW</span><b>SPIN</b></div>
+          </div>
+          <button id="throwButton" aria-label="Hold to charge and release to throw">
+            <svg viewBox="0 0 60 35" width="55" height="32" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true">
+              <path d="M5 26Q19 1 37 20M3 31h19m-13-5h12"/>
+              <ellipse cx="43" cy="17" rx="13" ry="5" transform="rotate(-19 43 17)" fill="currentColor"/>
+            </svg>
+            <b>THROW</b>
+          </button>
         </div>
-        <button id="throwButton" aria-label="Hold to charge and release to throw">
-          <svg viewBox="0 0 60 35" width="55" height="32" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
-            <path d="M5 26Q19 1 37 20M3 31h19m-13-5h12"/>
-            <ellipse cx="43" cy="17" rx="13" ry="5" transform="rotate(-19 43 17)" fill="currentColor"/>
-          </svg>
-          <b>THROW</b>
-        </button>
       </div>
     </section>
 
@@ -139,38 +167,65 @@
         <div id="resultTag" class="eyebrow">NICE THROW!</div>
         <h2 id="resultScore">0 skips!</h2>
         <div id="resultDetails"></div>
+        <div id="resultReason"></div>
         <div id="personalBest"></div>
         <form id="nameForm" hidden>
-          <label for="nickname" id="nameLabel">Add your name to the river</label>
+          <label for="nickname" id="nameLabel">Choose your player name</label>
           <div class="form-row">
-            <input id="nickname" maxlength="16" autocomplete="nickname" placeholder="Nickname" pattern="[A-Za-z0-9_]{1,16}" required>
+            <input id="nickname" maxlength="16" autocomplete="nickname" autocapitalize="off" spellcheck="false" placeholder="Nickname" pattern="[A-Za-z0-9_]{1,16}" required>
             <button class="secondary" id="saveScore" type="submit">Save</button>
           </div>
           <div class="fine">1–16 letters, numbers or underscores.</div>
+          <div class="name-warning">This name is locked to this phone.</div>
         </form>
         <div id="saveStatus" role="status"></div>
+        <button id="retrySave" class="text-button" hidden>Retry saving score</button>
         <button id="again" class="primary">Throw again <span>↻</span></button>
         <div class="result-actions">
           <button id="change" class="secondary">Change stone</button>
           <button id="share" class="secondary">Share ↗</button>
         </div>
-        <button id="resultScores" class="text-button">View leaderboard</button>
+        <button id="resultScores" class="text-button">View Top 50</button>
+        <button id="resultHome" class="text-button">Home</button>
       </div>
     </section>
 
-    <section id="leaderboard" class="screen shade" hidden>
+    <section id="leaderboard" class="screen shade" role="dialog" aria-modal="true" aria-labelledby="boardTitle" hidden>
       <div class="panel board-panel">
         <div class="panel-heading">
           <div>
             <div id="boardMode" class="eyebrow">RIVER RECORDS</div>
-            <h2>Leaderboard</h2>
+            <h2 id="boardTitle">Top 50</h2>
           </div>
-          <button id="closeBoard" class="close" aria-label="Close leaderboard">×</button>
+          <button id="closeBoard" class="close" aria-label="Close Top 50">×</button>
         </div>
         <div id="boardBest"></div>
         <div class="board-row board-columns"><span>#</span><span>PLAYER</span><span>STONE</span><span>SKIPS</span></div>
-        <div id="boardRows"></div>
+        <div id="boardRows" tabindex="0" aria-label="Top 50 scores"></div>
         <div id="boardStatus" class="fine" role="status"></div>
+      </div>
+    </section>
+
+    <section id="about" class="screen shade" role="dialog" aria-modal="true" aria-labelledby="aboutTitle" hidden>
+      <div class="panel about-panel">
+        <div class="panel-heading">
+          <div>
+            <div class="eyebrow">BY THE RIVER</div>
+            <h2 id="aboutTitle">About Skip It</h2>
+          </div>
+          <button id="closeAbout" class="close" aria-label="Close About">×</button>
+        </div>
+        <p>Skip It - built with GPT-6.3 Astra on GMI Cloud</p>
+        <p>Made by <a href="https://x.com/Alisina_ai" target="_blank" rel="noopener noreferrer">@Alisina_ai</a></p>
+        <h3>How to play</h3>
+        <ol>
+          <li>Pick a stone and head to the river.</li>
+          <li>Drag on the water or use ↑ and ↓. Aim for 15–25°.</li>
+          <li>Hold THROW or Space to charge. Release in the green zone for perfect spin.</li>
+          <li>Beat your best to unlock rare stones.</li>
+        </ol>
+        <p class="fine">Press Esc to close a card, cancel a charge or return to your collection.</p>
+        <a class="source-link" href="https://github.com/Alisina-ai/skip-it" target="_blank" rel="noopener noreferrer">Source on GitHub ↗</a>
       </div>
     </section>
 

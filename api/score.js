@@ -1,27 +1,74 @@
-import {redis,top,send,rankScore,BOARD,MAX_SCORES,simulateThrow,validInputs,validName} from "./_lib.js";
-import {createHash,randomUUID} from "node:crypto";
+import {
+  endpoint,ApiError,evalRedis,throwKey,PLAYERS,BOARD,ROWS,RANK_SCALE
+} from "./_lib.js";
 
-export default async function handler(req,res){
-  if(req.method!=="POST")return send(res,405,{error:"Method not allowed."});
-  let body=req.body;
-  if(typeof body==="string"){try{body=JSON.parse(body)}catch{body=null}}
-  if(!body||typeof body!=="object")return send(res,400,{error:"Invalid request."});
-  const name=String(body.name||"").trim();
-  const inputs={stoneId:body.stoneId,power:Number(body.power),angleDeg:Number(body.angleDeg),spin:Number(body.spin),seed:Number(body.seed)};
-  if(!validName(name))return send(res,400,{error:"Please choose a different nickname."});
-  if(!validInputs(inputs))return send(res,400,{error:"Invalid throw."});
-  try{
-    const ip=String(req.headers["x-forwarded-for"]||"local").split(",")[0].trim();
-    const key="skipit:v1:rate:"+createHash("sha256").update(ip).digest("hex").slice(0,32);
-    const count=await redis("INCR",key);
-    if(count===1)await redis("EXPIRE",key,60);
-    if(count>10)return send(res,429,{error:"Too many throws saved. Try again in a minute."});
+// Check ownership and name, consume the throw exactly once, and publish
+// only a player's higher score. All operations run atomically in Redis.
+const SAVE_SCRIPT=`
+local raw=redis.call("GET",KEYS[1])
+if not raw then return {"missing","",-1} end
+local record=cjson.decode(raw)
+if record.device~=ARGV[1] or record.id~=ARGV[2] then
+  return {"foreign","",-1}
+end
+local name=redis.call("HGET",KEYS[2],ARGV[1])
+if not name then return {"unnamed","",-1} end
+redis.call("DEL",KEYS[1])
+if record.skips<1 then return {"zero","",-1} end
+local saved=redis.call("HGET",KEYS[4],ARGV[1])
+if saved then
+  local previous=cjson.decode(saved)
+  if previous.skips>=record.skips then
+    local rank=redis.call("ZREVRANK",KEYS[3],ARGV[1])
+    return {"unchanged",saved,rank or -1}
+  end
+end
+local scale=tonumber(ARGV[3])
+local score=record.skips*scale+(scale-record.time)
+local row=cjson.encode({
+  name=name,
+  stoneId=record.stoneId,
+  skips=record.skips,
+  time=record.time
+})
+redis.call("HSET",KEYS[4],ARGV[1],row)
+redis.call("ZADD",KEYS[3],score,ARGV[1])
+local rank=redis.call("ZREVRANK",KEYS[3],ARGV[1])
+return {"saved",row,rank}
+`;
 
-    const {skips}=simulateThrow(inputs); // the server re-simulates the throw
-    if(!Number.isInteger(skips)||skips<1||skips>45)return send(res,400,{error:"Skip at least once to save a score."});
-    const row={id:randomUUID(),name,stoneId:inputs.stoneId,skips,time:Date.now()};
-    await redis("ZADD",BOARD,rankScore(row),JSON.stringify(row));
-    await redis("ZREMRANGEBYRANK",BOARD,0,-(MAX_SCORES+1));
-    send(res,200,{row,rows:await top(50)});
-  }catch(e){send(res,503,{error:"Leaderboard unavailable."});}
-}
+export default endpoint("POST",async({device,body})=>{
+  const {throwId}=body;
+  if(Object.keys(body).length!==1||
+    typeof throwId!=="string"||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(throwId)){
+    throw new ApiError(400,"Invalid throw ID.");
+  }
+
+  const [status,value,rank]=await evalRedis(
+    SAVE_SCRIPT,
+    [throwKey(throwId),PLAYERS,BOARD,ROWS],
+    [device,throwId,RANK_SCALE]
+  );
+
+  if(status==="missing"){
+    throw new ApiError(410,"This throw has expired or was already saved.");
+  }
+  if(status==="foreign"){
+    throw new ApiError(403,"This throw belongs to another device.");
+  }
+  if(status==="unnamed"){
+    throw new ApiError(409,"Choose your player name first.");
+  }
+  if(status==="zero"){
+    throw new ApiError(400,"Skip at least once to save a score.");
+  }
+
+  const row=JSON.parse(value);
+  row.rank=Number(rank)+1;
+  return {
+    saved:status==="saved",
+    row,
+    you:{rank:row.rank,skips:row.skips}
+  };
+});
